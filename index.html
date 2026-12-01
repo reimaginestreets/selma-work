@@ -45,6 +45,7 @@
 
     <!-- Notebook -->
     <section id="view-notebook" hidden>
+      <input type="search" id="notebook-search" autocomplete="off" placeholder="Search the notebook" aria-label="Search the notebook">
       <div id="notebook-filter"></div>
       <div id="notebook"></div>
     </section>
@@ -57,8 +58,13 @@
 
   <footer>
     <p>Nothing here is counted or totalled. Everything stays in this browser. <span id="backup-status"></span></p>
-    <a class="link" href="../selma-time/">Slow time journal</a>
-    <a class="link" href="../selma-mail/">Mail journal</a>
+    <nav class="journals" aria-label="Selma's other journals">
+      <a class="link" href="../selma-time/">Slow Time</a>
+      <a class="link" href="../selma-roam/">Slow Roam</a>
+      <a class="link" href="../selma-read/">Slow Read</a>
+      <a class="link" href="../selma-cook/">Slow Cook</a>
+      <a class="link" href="../selma-mail/">Slow Mail</a>
+    </nav>
     <div class="backup">
       <button class="btn quiet" data-action="export">Save a backup</button>
       <button class="btn quiet" data-action="import">Restore from backup</button>
@@ -95,6 +101,9 @@
       </fieldset>
       <label id="paper-label" hidden>Where else?
         <input name="paper" autocomplete="off" maxlength="80">
+      </label>
+      <label>Where can you pick up next? <span class="optional">optional</span>
+        <textarea name="next" rows="2" maxlength="600"></textarea>
       </label>
       <div class="dialog-actions">
         <span class="spacer"></span>

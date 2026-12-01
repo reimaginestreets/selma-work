@@ -429,3 +429,12 @@ footer .backup .btn { font-size: 14px; padding: 7px 14px; }
 .captured .link.quiet { color: var(--muted); font-size: 13px; flex: none; }
 .capture-actions { display: flex; gap: 14px; align-items: center; }
 .capture-form { margin-bottom: 10px; }
+.month .bookend { margin: 0 0 14px; font: 400 17px/1.5 var(--serif); white-space: pre-line; }
+.month .bookend b { display: block; font: 500 12px var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+
+/* Searching the notebook */
+#notebook-search { display: block; width: 100%; margin-bottom: 20px; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+#notebook-search::placeholder { color: var(--placeholder); }
+#notebook-search:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+
+footer .journals { display: flex; gap: 8px 18px; flex-wrap: wrap; }

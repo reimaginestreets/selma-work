@@ -25,10 +25,14 @@ const MODES = [
   { id: 'clauding', name: 'Clauding' }, // brainstorming and building with Claude
 ];
 
+// Selma's other journals. Mail is added where it is not already on the page.
+const JOURNALS = [['time', 'Time'], ['roam', 'Roam'], ['read', 'Read'], ['cook', 'Cook']]
+  .map(([id, name]) => `<a class="link" href="../selma-${id}/">Slow ${name}</a>`).join(' ');
+
 const state = loadState();
 // What the notebook is showing: kind is '', 'insights', 'memos' or a mode id; home is a sitting's
 // home; tag is a kind of memo.
-const notebookFilter = { kind: '', home: '', tag: '' };
+const notebookFilter = { kind: '', home: '', tag: '', q: '' };
 let trailDay = null;     // the day opened on the trail
 let editingIntention = false;
 let editingCapture = null; // 'field:id' of a captured thought being edited
@@ -40,7 +44,7 @@ const noteDialog = $('#note-dialog');
 const noteForm = $('#note-form');
 
 function blankState() {
-  return { days: {}, sittings: [], insights: [], noteDrafts: {}, weeks: {} };
+  return { days: {}, sittings: [], insights: [], noteDrafts: {}, weeks: {}, months: {} };
 }
 
 function loadState() {
@@ -50,6 +54,10 @@ function loadState() {
   } catch {
     return blankState();
   }
+  return splitOpenBoxes(data);
+}
+
+function splitOpenBoxes(data) {
   // A week's thoughts used to be one open box each; they are now captured one at a time.
   for (const w of Object.values(data.weeks)) {
     for (const [old, list] of [['text', 'shapes'], ['craft', 'crafts']]) {
@@ -104,13 +112,22 @@ const inWeek = (day, monday) => day >= monday && day <= addDays(monday, 6);
 // When an entry was made. Ids begin with the time, so the earliest entries without `at` still sort.
 const madeAt = (entry) => entry.at || parseInt(entry.id.slice(0, -4), 36) || 0;
 
+// What a day left to pick up next: its latest word, whether from a sitting or from closing the
+// book. Sunday's word for Monday always comes first.
+function pickUpNext(key) {
+  const { closing = '', closingAt = 0 } = state.days[key] || {};
+  const sitting = state.sittings.filter((s) => s.day === key && s.next).sort((a, b) => a.nextAt - b.nextAt).pop();
+  if (!sitting || (closing && keyDate(key).getDay() === 0)) return closing.trim();
+  return closingAt > sitting.nextAt ? closing.trim() : sitting.next;
+}
+
 // The "pick up next" note from the day before, if there was one. Older notes are not carried
 // forward, except that Monday reaches back over the weekend to Friday.
 function leftOff() {
   const reach = keyDate(dayKey()).getDay() === 1 ? 3 : 1;
   for (let back = 1; back <= reach; back++) {
-    const closing = state.days[addDays(dayKey(), -back)]?.closing?.trim();
-    if (closing) return closing;
+    const next = pickUpNext(addDays(dayKey(), -back));
+    if (next) return next;
   }
   return '';
 }
@@ -143,6 +160,7 @@ function sittingHTML(s) {
       <span class="modes">${modeDots(s.modes)}</span><span class="thread">${esc(threadLabel(s))}</span>
       ${s.note ? `<p>${esc(s.note)}</p>` : ''}
       ${notesIn(s) ? `<p class="paper">Notes: ${esc(notesIn(s))}</p>` : ''}
+      ${s.next ? `<p class="paper next">Pick up next: ${esc(s.next)}</p>` : ''}
     </div>
     <span class="tools">
       <button class="btn danger" data-action="edit-sitting" data-id="${s.id}">Edit</button>
@@ -171,13 +189,15 @@ function insightHTML(i) {
   </li>`;
 }
 
-function entriesHTML(key, { kind = '', home = '', tag = '' } = {}) {
+function entriesHTML(key, { kind = '', home = '', tag = '', q = '' } = {}) {
   const notesOnly = kind === 'insights' || kind === 'memos' || kind === 'flagged';
   const sittings = notesOnly ? [] : state.sittings.filter((s) => s.day === key
-    && (!kind || s.modes.includes(kind)) && (!home || s.thread === home));
+    && (!kind || s.modes.includes(kind)) && (!home || s.thread === home)
+    && matches(q, s.note, threadLabel(s), notesIn(s), s.next, ...MODES.filter((m) => s.modes.includes(m.id)).map((m) => m.name)));
   // Insights and memos have no home, so a home filter shows sittings only.
   const insights = (kind && !notesOnly) || home ? [] : state.insights.filter((i) => i.day === key
-    && (kind === 'flagged' ? i.flag : !kind || (i.kind === 'memo') === (kind === 'memos')) && (!tag || i.tag === tag));
+    && (kind === 'flagged' ? i.flag : !kind || (i.kind === 'memo') === (kind === 'memos')) && (!tag || i.tag === tag)
+    && matches(q, i.title, i.text, i.source, i.tag));
   if (!sittings.length && !insights.length) return '';
   // Sittings and insights sit together in the order they happened.
   const all = [...sittings.map((s) => [s, sittingHTML]), ...insights.map((i) => [i, insightHTML])];
@@ -217,11 +237,11 @@ function renderToday() {
     $('#today').innerHTML = `<div class="closed">
       <img src="selma-work.svg" alt="" width="96" height="96">
       <h3>The book is closed.</h3>
-      ${day.closing ? `<p class="said"><b>Next</b> <em>${esc(day.closing)}</em></p>` : ''}
+      ${pickUpNext(dayKey()) ? `<p class="said"><b>Next</b> <em>${esc(pickUpNext(dayKey()))}</em></p>` : ''}
       <p>Work will keep until tomorrow. Selma has other journals for the evening.</p>
       <div class="actions">
-        <a class="link" href="../selma-time/">Slow time journal</a>
-        <a class="link" href="../selma-mail/">Mail journal</a>
+        ${JOURNALS}
+        <a class="link" href="../selma-mail/">Slow Mail</a>
         <button class="link" data-action="reopen">Reopen the book</button>
       </div>
     </div>${weekHTML()}`;
@@ -234,8 +254,8 @@ function renderToday() {
       <h3>A day of rest.</h3>
       <p>The book stays shut today, on purpose. Selma has other journals for a day like this.</p>
       <div class="actions">
-        <a class="link" href="../selma-time/">Slow time journal</a>
-        <a class="link" href="../selma-mail/">Mail journal</a>
+        ${JOURNALS}
+        <a class="link" href="../selma-mail/">Slow Mail</a>
         <button class="link" data-action="toggle-rest" data-day="${key}">Work today after all</button>
       </div>
     </div>${weekHTML()}`;
@@ -283,7 +303,7 @@ function renderToday() {
       <p class="eyebrow">Closing</p>
       <form class="stack" id="closing-form">
         <label>Where can you pick up next?
-          <textarea name="closing" rows="2" maxlength="600">${esc(day.closing || '')}</textarea>
+          <textarea name="closing" rows="2" maxlength="600">${esc(pickUpNext(key))}</textarea>
         </label>
         <button class="btn primary">Close the book</button>
       </form>
@@ -338,16 +358,18 @@ function weekHTML() {
 
 /* A thought is typed, then captured: it settles into the page as finished text, which can be
    edited later or added to with another. "monday" is a single thought, kept as Sunday's
-   "pick up next"; "shape" and "craft" belong to the week and can hold several. */
-const CAPTURE_LISTS = { shape: 'shapes', craft: 'crafts' };
+   "pick up next"; "shape" and "craft" belong to the week, "month" to the month, and they can
+   hold several. */
+const CAPTURE_LISTS = { shape: 'shapes', craft: 'crafts', month: 'thoughts' };
+const captureBook = (field) => (field === 'month' ? state.months : state.weeks);
 
 function captures(field, week) {
   if (field === 'monday') return today().closing ? [{ id: 'monday', text: today().closing }] : [];
-  return state.weeks[week]?.[CAPTURE_LISTS[field]] || [];
+  return captureBook(field)[week]?.[CAPTURE_LISTS[field]] || [];
 }
 
 function captureDraft(field, week) {
-  return field === 'monday' ? today().mondayDraft || '' : state.weeks[week]?.drafts?.[field] || '';
+  return field === 'monday' ? today().mondayDraft || '' : captureBook(field)[week]?.drafts?.[field] || '';
 }
 
 function captureHTML(field, week, label, rows) {
@@ -368,6 +390,35 @@ function captureHTML(field, week, label, rows) {
   </div>`;
 }
 
+// The first weekend of a month (by its Saturday) looks back over the month before: what was
+// taking shape each week, and one question. Weeks belong to the month their Sunday falls in.
+function lookBackMonth() {
+  const key = dayKey();
+  const saturday = keyDate(key).getDay() === 0 ? addDays(key, -1) : key;
+  if (!isWeekend(key) || keyDate(saturday).getDate() > 7) return '';
+  const month = addDays(saturday.slice(0, 8) + '01', -1).slice(0, 7);
+  const had = [...state.sittings, ...state.insights].some((e) => e.day.startsWith(month)) || shapesIn(month).length;
+  return had ? month : '';
+}
+
+const shapesIn = (month) => Object.keys(state.weeks).sort().filter((m) => addDays(m, 6).startsWith(month) && state.weeks[m].shapes?.length);
+const monthName = (month) => keyDate(month + '-01').toLocaleDateString('en-US', { month: 'long' });
+const weekOf = (monday) => `Week of ${keyDate(monday).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}`;
+function lastDayOf(month) {
+  const d = keyDate(month + '-01');
+  return dayKey(new Date(d.getFullYear(), d.getMonth() + 1, 0));
+}
+
+function monthHTML() {
+  const month = lookBackMonth();
+  if (!month) return '';
+  return `<div class="card month">
+    <p class="eyebrow">${monthName(month)}, looking back</p>
+    ${shapesIn(month).map((m) => `<p class="bookend"><b>${weekOf(m)}</b>${esc(joined(state.weeks[m].shapes))}</p>`).join('')}
+    ${captureHTML('month', month, "What do you know now that you didn't before?", 3)}
+  </div>`;
+}
+
 // Saturdays and Sundays are not for working the way weekdays are. There is no book to open:
 // the week comes first, then whatever is waiting to be revisited, and a quiet place at the
 // end for anything that comes along anyway.
@@ -379,6 +430,7 @@ function weekendHTML() {
     ${backupDue() ? `<p class="nudge quiet">${localStorage.getItem(BACKUP_KEY) ? 'It has been a while since the last backup.' : 'This journal has not been backed up yet.'}
       <button class="link" data-action="export">Save a backup</button><button class="link" data-action="backup-later">Later</button></p>` : ''}
     ${weekHTML()}
+    ${monthHTML()}
     ${revisitHTML(true)}
     ${mailHTML()}
     ${keyDate(key).getDay() === 0 ? craftHTML() : ''}
@@ -394,9 +446,7 @@ function weekendHTML() {
     <div class="elsewhere">
       <p>Selma has other journals for the weekend.</p>
       <div class="actions">
-        <a class="link" href="../selma-time/">Slow Time</a>
-        <a class="link" href="../selma-roam/">Slow Roam</a>
-        <a class="link" href="../selma-read/">Slow Read</a>
+        ${JOURNALS}
       </div>
     </div>`;
 }
@@ -444,45 +494,71 @@ function chips(name, legend, options, current) {
   }).join('')}</fieldset>`;
 }
 
+// Kinds that have no home, so the home filter is put away for them.
+const HOMELESS = ['insights', 'memos', 'flagged', 'shape'];
+
 function renderFilter() {
   const { kind, home, tag } = notebookFilter;
-  const kinds = [['', 'Everything'], ['insights', 'Insights'], ['memos', 'Memos'], ['flagged', 'To revisit'], ...MODES.map((m) => [m.id, m.name])];
+  const kinds = [['', 'Everything'], ['insights', 'Insights'], ['memos', 'Memos'], ['flagged', 'To revisit'], ['shape', 'Taking shape'], ...MODES.map((m) => [m.id, m.name])];
   const homes = [['', 'Anywhere'], ['dissertation', 'Dissertation'], ['none', 'No home yet'], ['tud', 'TUD'], ['other', 'Something else']];
   const tags = [['', 'Any kind'], ...MEMO_TAGS.map((t) => [t, t])];
   $('#notebook-filter').innerHTML = chips('filter', 'Leaf through', kinds, kind)
-    + (kind === 'insights' || kind === 'memos' || kind === 'flagged' ? '' : chips('home', 'Belonging to', homes, home))
+    + (HOMELESS.includes(kind) ? '' : chips('home', 'Belonging to', homes, home))
     + (kind === 'memos' ? chips('tag', 'Kind of memo', tags, tag) : '');
+}
+
+const joined = (list) => (list || []).map((x) => x.text).join('\n\n');
+
+// Searching ignores capitals and accents, and wants every word, in any order.
+const plain = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function matches(q, ...texts) {
+  const within = plain(texts.filter(Boolean).join(' '));
+  return plain(q).split(/\s+/).every((word) => within.includes(word));
 }
 
 function dayHTML(key, filter = {}) {
   const day = state.days[key] || {};
+  const { kind = '', home = '', q = '' } = filter;
   const entries = entriesHTML(key, filter);
-  filter = filter.kind || filter.home; // the bookends only show when nothing is filtered
-  const sunday = keyDate(key).getDay() === 0 ? state.weeks[mondayOf(key)] || {} : {};
-  const joined = (list) => (list || []).map((x) => x.text).join('\n\n');
-  const week = joined(sunday.shapes), craft = joined(sunday.crafts);
-  const bookends = !filter && (day.intention || day.closing || week || craft);
-  if (!entries && !bookends) return '';
+  const monday = mondayOf(key), month = key.slice(0, 7);
+  const sunday = keyDate(key).getDay() === 0 ? state.weeks[monday] || {} : {};
+  const monthEnd = key === lastDayOf(month) ? state.months[month] || {} : {};
+  // The bookends only show when nothing is filtered, and what was taking shape has a filter of its own.
+  const bookend = (label, text, kinds = ['']) => (text && !home && kinds.includes(kind) && matches(q, text)
+    ? `<p class="bookend"><b>${label}</b>${esc(text)}</p>` : '');
+  const opening = bookend('For', day.intention);
+  // A closing that only repeats what a sitting said is not shown twice.
+  const said = state.sittings.some((s) => s.day === key && s.next === day.closing);
+  const closing = (said ? '' : bookend('Pick up next', day.closing))
+    + bookend('This week, taking shape', joined(sunday.shapes), ['', 'shape'])
+    + bookend('Made by hand', joined(sunday.crafts))
+    + bookend(`${monthName(month)}, looking back`, joined(monthEnd.thoughts), ['', 'shape']);
+  if (!opening && !entries && !closing) return '';
   return `<article class="day">
-    <h3>${longDate(key)}</h3>
-    ${!filter && day.intention ? `<p class="bookend"><b>For</b>${esc(day.intention)}</p>` : ''}
-    ${entries}
-    ${!filter && day.closing ? `<p class="bookend"><b>Pick up next</b>${esc(day.closing)}</p>` : ''}
-    ${!filter && week ? `<p class="bookend"><b>This week, taking shape</b>${esc(week)}</p>` : ''}
-    ${!filter && craft ? `<p class="bookend"><b>Made by hand</b>${esc(craft)}</p>` : ''}
+    <h3>${kind === 'shape' && sunday.shapes?.length ? weekOf(monday) : longDate(key)}</h3>
+    ${opening}${entries}${closing}
   </article>`;
 }
 
 function allDays() {
   const keys = new Set([...Object.keys(state.days), ...state.sittings.map((s) => s.day), ...state.insights.map((i) => i.day),
-    ...Object.keys(state.weeks).filter((m) => state.weeks[m].shapes?.length || state.weeks[m].crafts?.length).map((m) => addDays(m, 6))]);
+    ...Object.keys(state.weeks).filter((m) => state.weeks[m].shapes?.length || state.weeks[m].crafts?.length).map((m) => addDays(m, 6)),
+    ...Object.keys(state.months).filter((m) => state.months[m].thoughts?.length).map(lastDayOf)]);
   return [...keys].sort().reverse();
 }
 
 function renderNotebook() {
   renderFilter();
-  const html = allDays().map((key) => dayHTML(key, notebookFilter)).join('');
-  $('#notebook').innerHTML = html || '<p class="quiet-note">Nothing on these pages yet.</p>';
+  renderPages();
+}
+
+function renderPages() {
+  const days = allDays();
+  if (notebookFilter.kind === 'shape') days.reverse(); // read in the order it took shape
+  $('#notebook').innerHTML = days.map((key) => dayHTML(key, notebookFilter)).join('')
+    || `<p class="quiet-note">${notebookFilter.q ? 'Nothing on these pages matches that.' : 'Nothing on these pages yet.'}</p>`;
+  // Memos are folded; a search opens the ones it finds.
+  if (notebookFilter.q) for (const memo of document.querySelectorAll('#notebook details')) memo.open = true;
 }
 
 /* ---------- Trail ---------- */
@@ -592,6 +668,7 @@ function openSittingDialog(existing, day = '') {
   sittingForm.elements.thread.value = s.thread;
   sittingForm.elements.threadName.value = s.threadName || '';
   sittingForm.elements.note.value = s.note || '';
+  sittingForm.elements.next.value = s.next || '';
   sittingForm.elements.paper.value = s.paper || '';
   $('#thread-name-label').hidden = s.thread !== 'other';
   $('#sitting-places').innerHTML = '<legend>Where are the notes? <span class="optional">optional, as many as apply</span></legend>'
@@ -710,9 +787,10 @@ document.addEventListener('submit', (event) => {
     if (field === 'monday') {
       if (value) today().closing = value;
       else delete today().closing;
+      today().closingAt = Date.now();
       delete today().mondayDraft;
     } else {
-      const w = (state.weeks[week] ||= {});
+      const w = (captureBook(field)[week] ||= {});
       const list = (w[CAPTURE_LISTS[field]] ||= []);
       const item = edit && list.find((x) => x.id === edit);
       if (item && value) item.text = value;
@@ -726,6 +804,7 @@ document.addEventListener('submit', (event) => {
   } else if (form.id === 'closing-form') {
     const day = today();
     day.closing = text('closing');
+    day.closingAt = Date.now();
     day.closed = true;
     save();
     renderToday();
@@ -741,6 +820,7 @@ document.addEventListener('submit', (event) => {
       paper: data.getAll('places').includes('Other') ? text('paper') : '',
     };
     const existing = state.sittings.find((x) => x.id === text('id'));
+    if (text('next') !== (existing?.next || '')) Object.assign(fields, { next: text('next'), nextAt: Date.now() });
     if (existing) Object.assign(existing, fields);
     else state.sittings.push({ id: newId(), at: Date.now(), day: text('day') || dayKey(), ...fields });
     save();
@@ -767,13 +847,17 @@ document.addEventListener('submit', (event) => {
 // Half-written words are saved as they are typed, so a stray key or a closed tab loses nothing.
 document.addEventListener('input', (event) => {
   const el = event.target;
-  if (el.form?.classList.contains('capture-form') && !el.form.dataset.edit) {
+  if (el.id === 'notebook-search') {
+    notebookFilter.q = el.value.trim();
+    renderPages();
+  } else if (el.form?.classList.contains('capture-form') && !el.form.dataset.edit) {
     const { field, week } = el.form.dataset;
     if (field === 'monday') today().mondayDraft = el.value;
-    else ((state.weeks[week] ||= {}).drafts ||= {})[field] = el.value;
+    else ((captureBook(field)[week] ||= {}).drafts ||= {})[field] = el.value;
     save();
   } else if (el.form?.id === 'closing-form') {
     today()[el.name] = el.value;
+    today().closingAt = Date.now();
     save();
   } else if (el.form === noteForm && !noteForm.elements.id.value) {
     const { kind, title, tag, text, source } = noteForm.elements;
@@ -787,7 +871,7 @@ document.addEventListener('change', (event) => {
   if (el.name === 'filter' || el.name === 'home' || el.name === 'tag') {
     notebookFilter[el.name === 'filter' ? 'kind' : el.name] = el.value;
     if (el.name === 'filter') {
-      if (el.value === 'insights' || el.value === 'memos') notebookFilter.home = '';
+      if (HOMELESS.includes(el.value)) notebookFilter.home = '';
       if (el.value !== 'memos') notebookFilter.tag = '';
     }
     renderNotebook();
@@ -843,7 +927,7 @@ $('#import-file').addEventListener('change', async (event) => {
   }
   if (!confirm(`Replace everything on this device with this backup? It holds ${Object.keys(data.days).length} days. What is here now will be gone.`)) return;
   for (const key of Object.keys(state)) delete state[key];
-  Object.assign(state, blankState(), data);
+  Object.assign(state, splitOpenBoxes({ ...blankState(), ...data }));
   save();
   show(view);
   toast('Restored.');
