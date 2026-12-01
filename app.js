@@ -104,10 +104,15 @@ const inWeek = (day, monday) => day >= monday && day <= addDays(monday, 6);
 // When an entry was made. Ids begin with the time, so the earliest entries without `at` still sort.
 const madeAt = (entry) => entry.at || parseInt(entry.id.slice(0, -4), 36) || 0;
 
-// The most recent "pick up next" note from before today.
+// The "pick up next" note from the day before, if there was one. Older notes are not carried
+// forward, except that Monday reaches back over the weekend to Friday.
 function leftOff() {
-  const key = Object.keys(state.days).filter((k) => k < dayKey() && state.days[k].closing).sort().pop();
-  return key ? state.days[key].closing : '';
+  const reach = keyDate(dayKey()).getDay() === 1 ? 3 : 1;
+  for (let back = 1; back <= reach; back++) {
+    const closing = state.days[addDays(dayKey(), -back)]?.closing?.trim();
+    if (closing) return closing;
+  }
+  return '';
 }
 
 // A planned rest: set aside on purpose, and only while no work is noted for it.
