@@ -438,3 +438,5 @@ footer .backup .btn { font-size: 14px; padding: 7px 14px; }
 #notebook-search:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
 
 footer .journals { display: flex; gap: 8px 18px; flex-wrap: wrap; }
+.card.closing .actions { margin: 0 0 4px; }
+.card.closing > .btn.primary { margin-top: 18px; }

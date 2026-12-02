@@ -238,6 +238,7 @@ function renderToday() {
       <img src="selma-work.svg" alt="" width="96" height="96">
       <h3>The book is closed.</h3>
       ${pickUpNext(dayKey()) ? `<p class="said"><b>Next</b> <em>${esc(pickUpNext(dayKey()))}</em></p>` : ''}
+      ${reflected(day).map(([q, text]) => `<p class="said"><b>${esc(q)}</b> <em>${esc(text)}</em></p>`).join('')}
       <p>Work will keep until tomorrow. Selma has other journals for the evening.</p>
       <div class="actions">
         ${JOURNALS}
@@ -295,18 +296,15 @@ function renderToday() {
       ${entries || '<p class="quiet-note">Nothing noted yet. Fifteen minutes of reading counts.</p>'}
       <div class="actions">
         <button class="btn" data-action="note-sitting">Note a sitting</button>
-        <button class="btn" data-action="write-memo">Write a memo</button>
       </div>
     </div>
 
-    <div class="card">
+    <div class="card closing">
       <p class="eyebrow">Closing</p>
-      <form class="stack" id="closing-form">
-        <label>Where can you pick up next?
-          <textarea name="closing" rows="2" maxlength="600">${esc(pickUpNext(key))}</textarea>
-        </label>
-        <button class="btn primary">Close the book</button>
-      </form>
+      <p class="capture-label">Did anything today deserve more than a sentence?</p>
+      <div class="actions"><button class="btn" data-action="write-memo">Write a memo</button></div>
+      ${captureHTML('reflect', key, reflectionFor(key), 2)}
+      <button class="btn primary" data-action="close-book">Close the book</button>
     </div>`}`;
 }
 
@@ -360,8 +358,26 @@ function weekHTML() {
    edited later or added to with another. "monday" is a single thought, kept as Sunday's
    "pick up next"; "shape" and "craft" belong to the week, "month" to the month, and they can
    hold several. */
-const CAPTURE_LISTS = { shape: 'shapes', craft: 'crafts', month: 'thoughts' };
-const captureBook = (field) => (field === 'month' ? state.months : state.weeks);
+const CAPTURE_LISTS = { shape: 'shapes', craft: 'crafts', month: 'thoughts', reflect: 'reflections' };
+const captureBook = (field) => (field === 'month' ? state.months : field === 'reflect' ? state.days : state.weeks);
+
+// The small question at the close of a weekday: one a day, in turn, never a test.
+const REFLECTIONS = [
+  'What surprised you today?',
+  "What felt good about today's work?",
+  'What are you curious about now?',
+  'Who or what helped today?',
+  'What can you let go of for tonight?',
+  'What did you notice today?',
+  'What would you tell yourself this morning?',
+];
+// A day's answers, gathered under the question they answer.
+function reflected(day) {
+  const byQuestion = new Map();
+  for (const r of day.reflections || []) byQuestion.set(r.q, [...(byQuestion.get(r.q) || []), r.text]);
+  return [...byQuestion].map(([q, texts]) => [q, texts.join('\n\n')]);
+}
+const reflectionFor = (key) => REFLECTIONS[Math.round(keyDate(key) / 864e5) % REFLECTIONS.length];
 
 function captures(field, week) {
   if (field === 'monday') return today().closing ? [{ id: 'monday', text: today().closing }] : [];
@@ -531,6 +547,7 @@ function dayHTML(key, filter = {}) {
   const said = state.sittings.some((s) => s.day === key && s.next === day.closing);
   const closing = (said ? '' : bookend('Pick up next', day.closing))
     + bookend('This week, taking shape', joined(sunday.shapes), ['', 'shape'])
+    + reflected(day).map(([q, text]) => bookend(q, text)).join('')
     + bookend('Made by hand', joined(sunday.crafts))
     + bookend(`${monthName(month)}, looking back`, joined(monthEnd.thoughts), ['', 'shape']);
   if (!opening && !entries && !closing) return '';
@@ -749,6 +766,16 @@ document.addEventListener('click', (event) => {
     editingIntention = true;
     renderToday();
     $('#intention-form input').focus();
+  } else if (action === 'close-book') {
+    // A thought left in the box is kept, not lost, when the book closes.
+    const day = today();
+    const draft = day.drafts?.reflect?.trim();
+    if (draft) (day.reflections ||= []).push({ id: newId(), at: Date.now(), text: draft, q: reflectionFor(dayKey()) });
+    if (day.drafts) delete day.drafts.reflect;
+    day.closed = true;
+    editingCapture = null;
+    save();
+    renderToday();
   } else if (action === 'reopen') {
     today().closed = false;
     save();
@@ -795,17 +822,10 @@ document.addEventListener('submit', (event) => {
       const item = edit && list.find((x) => x.id === edit);
       if (item && value) item.text = value;
       else if (item) list.splice(list.indexOf(item), 1); // saved empty: let it go
-      else list.push({ id: newId(), at: Date.now(), text: value });
+      else list.push({ id: newId(), at: Date.now(), text: value, ...(field === 'reflect' && { q: reflectionFor(week) }) });
       if (!edit && w.drafts) delete w.drafts[field];
     }
     editingCapture = null;
-    save();
-    renderToday();
-  } else if (form.id === 'closing-form') {
-    const day = today();
-    day.closing = text('closing');
-    day.closingAt = Date.now();
-    day.closed = true;
     save();
     renderToday();
   } else if (form === sittingForm) {
@@ -854,10 +874,6 @@ document.addEventListener('input', (event) => {
     const { field, week } = el.form.dataset;
     if (field === 'monday') today().mondayDraft = el.value;
     else ((captureBook(field)[week] ||= {}).drafts ||= {})[field] = el.value;
-    save();
-  } else if (el.form?.id === 'closing-form') {
-    today()[el.name] = el.value;
-    today().closingAt = Date.now();
     save();
   } else if (el.form === noteForm && !noteForm.elements.id.value) {
     const { kind, title, tag, text, source } = noteForm.elements;
