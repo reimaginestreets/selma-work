@@ -127,6 +127,16 @@
       <fieldset class="segmented" id="note-tags">
         <legend>What kind of memo? <span class="optional">optional</span></legend>
       </fieldset>
+      <fieldset class="segmented" id="note-thread">
+        <legend>Where does it belong?</legend>
+        <label><input type="radio" name="noteThread" value="dissertation"><span>Dissertation</span></label>
+        <label><input type="radio" name="noteThread" value="none"><span>No home yet</span></label>
+        <label><input type="radio" name="noteThread" value="tud"><span>TUD</span></label>
+        <label><input type="radio" name="noteThread" value="other"><span>Something else</span></label>
+      </fieldset>
+      <label id="note-thread-name-label" hidden>What is it?
+        <input name="noteThreadName" autocomplete="off" maxlength="40" list="thread-names" placeholder="e.g. peer review, teaching">
+      </label>
       <label><span id="note-text-label"></span>
         <textarea name="text" rows="5" required></textarea>
       </label>

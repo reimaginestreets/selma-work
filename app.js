@@ -177,7 +177,7 @@ function insightHTML(i) {
   const text = `<p>${esc(i.text)}</p>`;
   return `<li class="entry insight">
     <div class="body">
-      <span class="kind">${memo ? `Memo${i.tag ? ` · ${esc(i.tag)}` : ''}` : 'Insight'}${i.flag ? '<span class="flagged"> · to revisit</span>' : ''}</span>
+      <span class="kind">${memo ? `Memo${i.tag ? ` · ${esc(i.tag)}` : ''}${i.thread ? ` · ${esc(threadLabel(i))}` : ''}` : 'Insight'}${i.flag ? '<span class="flagged"> · to revisit</span>' : ''}</span>
       ${memo ? `<details><summary>${esc(i.title || 'Untitled')}</summary>${text}</details>` : text}
       ${i.source ? `<span class="source">From: ${esc(i.source)}</span>` : ''}
     </div>
@@ -195,9 +195,10 @@ function entriesHTML(key, { kind = '', home = '', tag = '', q = '' } = {}) {
     && (!kind || s.modes.includes(kind)) && (!home || s.thread === home)
     && matches(q, s.note, threadLabel(s), notesIn(s), s.next, ...MODES.filter((m) => s.modes.includes(m.id)).map((m) => m.name)));
   // Insights and memos have no home, so a home filter shows sittings only.
-  const insights = (kind && !notesOnly) || home ? [] : state.insights.filter((i) => i.day === key
+  // Memos can belong somewhere too; insights have no home, so a home filter leaves them out.
+  const insights = kind && !notesOnly ? [] : state.insights.filter((i) => i.day === key && (!home || i.thread === home)
     && (kind === 'flagged' ? i.flag : !kind || (i.kind === 'memo') === (kind === 'memos')) && (!tag || i.tag === tag)
-    && matches(q, i.title, i.text, i.source, i.tag));
+    && matches(q, i.title, i.text, i.source, i.tag, i.thread && threadLabel(i)));
   if (!sittings.length && !insights.length) return '';
   // Sittings and insights sit together in the order they happened.
   const all = [...sittings.map((s) => [s, sittingHTML]), ...insights.map((i) => [i, insightHTML])];
@@ -369,7 +370,7 @@ const REFLECTIONS = [
   'Who or what helped today?',
   'What can you let go of for tonight?',
   'What did you notice today?',
-  'What would you tell yourself this morning?',
+  'What did today teach you?',
 ];
 // A day's answers, gathered under the question they answer.
 function reflected(day) {
@@ -511,7 +512,7 @@ function chips(name, legend, options, current) {
 }
 
 // Kinds that have no home, so the home filter is put away for them.
-const HOMELESS = ['insights', 'memos', 'flagged', 'shape'];
+const HOMELESS = ['insights', 'flagged', 'shape'];
 
 function renderFilter() {
   const { kind, home, tag } = notebookFilter;
@@ -669,6 +670,12 @@ function toast(message) {
 // The line under a dialog's heading, when the entry is for a day other than today.
 const forDay = (day) => (day && day !== dayKey() ? `For ${longDate(day)}` : '');
 
+// The names given to "something else", offered again in both dialogs.
+function fillThreadNames() {
+  const names = [...new Set([...state.sittings, ...state.insights].map((s) => s.threadName).filter(Boolean))];
+  $('#thread-names').innerHTML = names.map((n) => `<option value="${esc(n)}">`).join('');
+}
+
 function openSittingDialog(existing, day = '') {
   const s = existing || { modes: [], places: [], thread: 'dissertation' };
   const places = [...(s.places || []), ...(s.paper ? ['Other'] : [])];
@@ -680,8 +687,7 @@ function openSittingDialog(existing, day = '') {
   $('#sitting-submit').textContent = existing ? 'Save' : 'Note it';
   $('#sitting-modes').innerHTML = '<legend>What kind of work was it? <span class="optional">as many as apply</span></legend>'
     + MODES.map((m) => `<label><input type="checkbox" name="modes" value="${m.id}"${s.modes.includes(m.id) ? ' checked' : ''}><span class="dot" style="--c: var(--${m.id})">${m.name}</span></label>`).join('');
-  const names = [...new Set(state.sittings.map((s) => s.threadName).filter(Boolean))];
-  $('#thread-names').innerHTML = names.map((n) => `<option value="${esc(n)}">`).join('');
+  fillThreadNames();
   sittingForm.elements.thread.value = s.thread;
   sittingForm.elements.threadName.value = s.threadName || '';
   sittingForm.elements.note.value = s.note || '';
@@ -707,6 +713,12 @@ function openNoteDialog(kind, existing, day = '') {
   noteForm.elements.title.value = from.title || '';
   noteForm.elements.text.value = from.text || '';
   noteForm.elements.source.value = from.source || '';
+  // A new memo belongs to the dissertation unless told otherwise; an older one may belong nowhere yet.
+  noteForm.elements.noteThread.value = from.thread || (existing ? '' : 'dissertation');
+  noteForm.elements.noteThreadName.value = from.threadName || '';
+  fillThreadNames();
+  $('#note-thread').hidden = !memo;
+  $('#note-thread-name-label').hidden = !memo || noteForm.elements.noteThread.value !== 'other';
   noteForm.elements.text.rows = memo ? 14 : 5;
   noteForm.elements.text.placeholder = memo ? '' : 'A sentence or two is plenty.';
   $('#note-heading').textContent = existing ? (memo ? 'Edit memo' : 'Edit insight') : (memo ? 'Write a memo' : 'Catch an insight');
@@ -850,7 +862,10 @@ document.addEventListener('submit', (event) => {
   } else if (form === noteForm) {
     if (!text('text')) return;
     const kind = text('kind');
-    const fields = { kind, title: kind === 'memo' ? text('title') : '', tag: kind === 'memo' ? text('tag') : '', text: text('text'), source: text('source') };
+    const memo = kind === 'memo';
+    const thread = memo ? text('noteThread') : '';
+    const fields = { kind, title: memo ? text('title') : '', tag: memo ? text('tag') : '', text: text('text'), source: text('source'),
+      thread, threadName: thread === 'other' ? text('noteThreadName') : '' };
     const existing = state.insights.find((x) => x.id === text('id'));
     if (existing) Object.assign(existing, fields);
     else {
@@ -876,15 +891,15 @@ document.addEventListener('input', (event) => {
     else ((captureBook(field)[week] ||= {}).drafts ||= {})[field] = el.value;
     save();
   } else if (el.form === noteForm && !noteForm.elements.id.value) {
-    const { kind, title, tag, text, source } = noteForm.elements;
-    state.noteDrafts[kind.value] = { title: title.value, tag: tag.value, text: text.value, source: source.value };
+    const { kind, title, tag, text, source, noteThread, noteThreadName } = noteForm.elements;
+    state.noteDrafts[kind.value] = { title: title.value, tag: tag.value, text: text.value, source: source.value, thread: noteThread.value, threadName: noteThreadName.value };
     save();
   }
 });
 
 document.addEventListener('change', (event) => {
   const el = event.target;
-  if (el.name === 'filter' || el.name === 'home' || el.name === 'tag') {
+  if (el.closest('#notebook-filter')) {
     notebookFilter[el.name === 'filter' ? 'kind' : el.name] = el.value;
     if (el.name === 'filter') {
       if (HOMELESS.includes(el.value)) notebookFilter.home = '';
@@ -893,6 +908,8 @@ document.addEventListener('change', (event) => {
     renderNotebook();
   } else if (el.name === 'thread') {
     $('#thread-name-label').hidden = el.value !== 'other';
+  } else if (el.name === 'noteThread') {
+    $('#note-thread-name-label').hidden = el.value !== 'other';
   } else if (el.name === 'places' && el.value === 'Other') {
     $('#paper-label').hidden = !el.checked;
   }
