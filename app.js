@@ -1,5 +1,5 @@
 // Selma — a slow work journal.
-// Open the day with an intention, note the sittings, catch the insights, close the book.
+// Open the day with what is waiting and the spirit of it, note the sittings, catch the insights, close the book.
 // Everything is stored in this browser (localStorage); there is no server.
 
 const STORE_KEY = 'selma-work.v1';
@@ -36,6 +36,7 @@ const notebookFilter = { kind: '', home: '', tag: '', q: '' };
 let trailDay = null;     // the day opened on the trail
 let editingIntention = false;
 let editingCapture = null; // 'field:id' of a captured thought being edited
+let showAllTasks = false;  // once the book is open, the rest of the waiting list is folded away
 
 const $ = (sel) => document.querySelector(sel);
 const sittingDialog = $('#sitting-dialog');
@@ -44,7 +45,7 @@ const noteDialog = $('#note-dialog');
 const noteForm = $('#note-form');
 
 function blankState() {
-  return { days: {}, sittings: [], insights: [], noteDrafts: {}, weeks: {}, months: {} };
+  return { days: {}, sittings: [], insights: [], noteDrafts: {}, weeks: {}, months: {}, tasks: [], sweeps: { places: {} } };
 }
 
 function loadState() {
@@ -65,6 +66,14 @@ function splitOpenBoxes(data) {
       delete w[old];
     }
   }
+  // Before there was a waiting list, "pick up next" notes lasted a day. The past week's become its first tasks.
+  if (!data.tasks.length && !data.tasksBegun) {
+    const since = addDays(dayKey(), -7);
+    data.tasks = data.sittings.filter((s) => s.next && s.day >= since).map((s) => ({
+      id: 't' + s.id, at: s.nextAt || Date.now(), text: s.next, source: 's:' + s.id, thread: s.thread, threadName: s.threadName,
+    }));
+  }
+  data.tasksBegun = true;
   return data;
 }
 
@@ -111,26 +120,6 @@ const inWeek = (day, monday) => day >= monday && day <= addDays(monday, 6);
 
 // When an entry was made. Ids begin with the time, so the earliest entries without `at` still sort.
 const madeAt = (entry) => entry.at || parseInt(entry.id.slice(0, -4), 36) || 0;
-
-// What a day left to pick up next: its latest word, whether from a sitting or from closing the
-// book. Sunday's word for Monday always comes first.
-function pickUpNext(key) {
-  const { closing = '', closingAt = 0 } = state.days[key] || {};
-  const sitting = state.sittings.filter((s) => s.day === key && s.next).sort((a, b) => a.nextAt - b.nextAt).pop();
-  if (!sitting || (closing && keyDate(key).getDay() === 0)) return closing.trim();
-  return closingAt > sitting.nextAt ? closing.trim() : sitting.next;
-}
-
-// The "pick up next" note from the day before, if there was one. Older notes are not carried
-// forward, except that Monday reaches back over the weekend to Friday.
-function leftOff() {
-  const reach = keyDate(dayKey()).getDay() === 1 ? 3 : 1;
-  for (let back = 1; back <= reach; back++) {
-    const next = pickUpNext(addDays(dayKey(), -back));
-    if (next) return next;
-  }
-  return '';
-}
 
 // A planned rest: set aside on purpose, and only while no work is noted for it.
 const isRest = (key) => !!state.days[key]?.rest && !state.sittings.some((s) => s.day === key);
@@ -238,7 +227,7 @@ function renderToday() {
     $('#today').innerHTML = `<div class="closed">
       <img src="selma-work.svg" alt="" width="96" height="96">
       <h3>The book is closed.</h3>
-      ${pickUpNext(dayKey()) ? `<p class="said"><b>Next</b> <em>${esc(pickUpNext(dayKey()))}</em></p>` : ''}
+      ${doneOn(dayKey()).length ? `<p class="said"><b>Done</b> <em>${esc(doneOn(dayKey()).map((t) => t.text).join('; '))}</em></p>` : ''}
       ${reflected(day).map(([q, text]) => `<p class="said"><b>${esc(q)}</b> <em>${esc(text)}</em></p>`).join('')}
       <p>Work will keep until tomorrow. Selma has other journals for the evening.</p>
       <div class="actions">
@@ -266,7 +255,8 @@ function renderToday() {
 
   const late = isLate();
   const entries = entriesHTML(key);
-  const pickUp = leftOff();
+  const opened = isOpen(day);
+  const spirit = day.spirit ?? day.intention;
 
   $('#today').innerHTML = `
     ${backupDue() ? `<p class="nudge quiet">${localStorage.getItem(BACKUP_KEY) ? 'It has been a while since the last backup.' : 'This journal has not been backed up yet.'}
@@ -275,23 +265,25 @@ function renderToday() {
 
     <div class="card">
       <p class="eyebrow">Opening</p>
-      ${pickUp ? `<p class="left-off"><b>Where you left off:</b> ${esc(pickUp)}</p>` : ''}
       ${revisitHTML()}
-      ${day.intention && !editingIntention
-        ? `<p class="said">${esc(day.intention)}</p>
-           <p class="aside"><button class="link" data-action="edit-intention">Change</button></p>`
+      ${tasksHTML(opened)}
+      ${opened && !editingIntention
+        ? `${spirit ? `<p class="said spirit">${esc(spirit)}</p>` : ''}
+           <p class="aside"><button class="link" data-action="edit-intention">${spirit ? 'Change the spirit of today' : "Add the spirit of today"}</button></p>`
         : `<form class="stack" id="intention-form">
-             <label>What is today's work for?
-               <input type="text" name="intention" autocomplete="off" maxlength="200" value="${esc(day.intention || day.draft || '')}">
+             <label>What's the spirit of today? <span class="optional">optional</span>
+               <input type="text" name="intention" autocomplete="off" maxlength="200" placeholder="slow and steady · protect the morning for writing · just show up" value="${esc(spirit || '')}">
              </label>
-             <button class="btn primary">Open the book</button>
+             <button class="btn primary">${opened ? 'Save' : 'Open the book'}</button>
            </form>
-           ${day.intention ? '' : `<p class="aside"><button class="link" data-action="toggle-rest" data-day="${key}">Make today a day of rest</button></p>`}`}
+           ${opened ? '' : `<p class="aside"><button class="link" data-action="toggle-rest" data-day="${key}">Make today a day of rest</button></p>`}`}
     </div>
+
+    ${keyDate(key).getDay() === 5 ? sweepHTML() : ''}
 
     ${weekHTML()}
 
-    ${!day.intention ? '' : `
+    ${!opened ? '' : `
     <div class="card">
       <p class="eyebrow">Sittings</p>
       ${entries || '<p class="quiet-note">Nothing noted yet. Fifteen minutes of reading counts.</p>'}
@@ -307,6 +299,112 @@ function renderToday() {
       ${captureHTML('reflect', key, reflectionFor(key), 2)}
       <button class="btn primary" data-action="close-book">Close the book</button>
     </div>`}`;
+}
+
+// The book is open once it has been opened on purpose (or, before that button stood alone,
+// once an intention was written).
+const isOpen = (day) => !!(day.opened || day.intention);
+
+/* ---------- Waiting for you ---------- */
+
+// The small things that surface: every "pick up next" from a sitting, and anything added by hand.
+// Each waits until it is done or let go. A few can be chosen for today, and one starred to do first.
+// No dates, no counts; a task left a fortnight asks, once, whether it is still wanted.
+const STALE_AFTER = 14;
+const waiting = () => state.tasks.filter((t) => !t.done && !t.letGo);
+const doneOn = (key) => state.tasks.filter((t) => t.done === key);
+const forToday = (t) => t.today === dayKey();
+const isStale = (t) => daysBetween(t.keptOn || dayKey(new Date(t.at)), dayKey()) >= STALE_AFTER;
+
+// A sitting's "pick up next" (and Sunday's word for Monday) keeps one task in step with it.
+function syncTask(source, text, extra = {}) {
+  const task = waiting().find((t) => t.source === source);
+  if (!text) state.tasks = state.tasks.filter((t) => t !== task);
+  else if (task) Object.assign(task, { text, ...extra });
+  else state.tasks.push({ id: newId(), at: Date.now(), text, source, ...extra });
+}
+
+function taskHTML(t) {
+  const home = t.thread ? `<span class="thread">${esc(threadLabel(t))}</span>` : '';
+  const chosen = forToday(t);
+  return `<li class="task${chosen ? ' chosen' : ''}${chosen && t.frog ? ' frog' : ''}">
+    <button class="pick" data-action="task-today" data-id="${t.id}" aria-pressed="${chosen}" title="${chosen ? 'Not today after all' : 'For today'}"></button>
+    <span class="task-text">${esc(t.text)} ${home}</span>
+    <span class="tools">
+      ${chosen ? `<button class="star" data-action="task-frog" data-id="${t.id}" aria-pressed="${!!t.frog}" title="${t.frog ? 'Not first after all' : 'Do this first'}">${t.frog ? '★' : '☆'}</button>` : ''}
+      ${isStale(t) && !chosen ? `<span class="still">Still want this?</span><button class="link quiet" data-action="task-keep" data-id="${t.id}">Keep</button>` : ''}
+      <button class="link quiet" data-action="task-done" data-id="${t.id}">Done</button>
+      <button class="link quiet" data-action="task-let-go" data-id="${t.id}">Let go</button>
+    </span>
+  </li>`;
+}
+
+function addTaskHTML(where) {
+  return `<form class="add-task" data-where="${where}">
+    <input type="text" name="task" autocomplete="off" maxlength="200" placeholder="Something small to do" aria-label="Something small to do">
+    <button class="btn">Add</button>
+  </form>`;
+}
+
+// Before the book opens, everything waiting is laid out to choose from. Once it is open, today's few
+// lead, and the rest is folded away until wanted.
+function tasksHTML(opened) {
+  const all = waiting().sort((a, b) => (forToday(b) - forToday(a)) || (!!b.frog && forToday(b)) - (!!a.frog && forToday(a)) || a.at - b.at);
+  const chosen = all.filter(forToday), rest = all.filter((t) => !forToday(t));
+  const done = doneOn(dayKey());
+  const list = (items) => (items.length ? `<ul class="tasks">${items.map(taskHTML).join('')}</ul>` : '');
+  const doneList = done.length ? `<ul class="tasks done">${done.map((t) => `<li class="task"><span class="task-text">${esc(t.text)}</span>
+      <span class="tools"><button class="link quiet" data-action="task-undo" data-id="${t.id}">Not yet</button></span></li>`).join('')}</ul>` : '';
+  if (!opened) {
+    return `<div class="waiting">
+      <p class="left-off"><b>Waiting for you</b>${all.length ? ' <span class="hint">Choose today’s few; star the one to do first.</span>' : ''}</p>
+      ${list(all) || '<p class="quiet-note">Nothing is waiting.</p>'}
+      ${addTaskHTML('opening')}
+    </div>`;
+  }
+  return `<div class="waiting">
+    ${chosen.length ? `<p class="left-off"><b>Today</b></p>${list(chosen)}` : ''}
+    ${doneList ? `<p class="left-off"><b>Done today</b></p>${doneList}` : ''}
+    ${rest.length || !chosen.length ? `<p class="aside"><button class="link" data-action="show-tasks">${showAllTasks ? 'Fold away what else is waiting' : chosen.length ? 'What else is waiting' : 'What is waiting'}</button></p>` : ''}
+    ${showAllTasks ? `${list(rest) || '<p class="quiet-note">Nothing else is waiting.</p>'}${addTaskHTML('opening')}` : ''}
+  </div>`;
+}
+
+/* ---------- The Friday sweep ---------- */
+
+// Notes gather in notebooks between sittings. On Fridays (and over the weekend, if it was missed)
+// Selma lists the places notes went since each was last swept, so it is clear which to open.
+function sweepPlaces() {
+  const since = (place) => state.sweeps.places[place] || addDays(dayKey(), -28);
+  const found = new Map();
+  for (const s of [...state.sittings].sort((a, b) => a.day.localeCompare(b.day))) {
+    for (const place of [...(s.places || []), s.paper].filter(Boolean)) {
+      if (s.day <= since(place) || s.day > dayKey()) continue;
+      const label = s.note || MODES.filter((m) => s.modes.includes(m.id)).map((m) => m.name).join(', ');
+      found.set(place, [...(found.get(place) || []), label]);
+    }
+  }
+  return [...found];
+}
+
+function sweepHTML() {
+  if (state.sweeps.skipped === mondayOf(dayKey())) return '';
+  const places = sweepPlaces();
+  if (!places.length) return '';
+  return `<div class="card sweep">
+    <p class="eyebrow">A sweep of your notebooks</p>
+    <p class="quiet-note">Before the week closes, look back through these for ideas, questions and small to-dos that found their way in.</p>
+    <ul class="places">${places.map(([place, labels]) => `<li>
+      <span><b>${esc(place)}</b> <span class="from">${esc([...new Set(labels)].join(' · '))}</span></span>
+      <button class="link quiet" data-action="swept" data-place="${esc(place)}">Swept</button>
+    </li>`).join('')}</ul>
+    <div class="actions">
+      <button class="btn" data-action="catch-insight">Catch an insight</button>
+      <button class="btn" data-action="write-memo">Write a memo</button>
+    </div>
+    ${addTaskHTML('sweep')}
+    <p class="aside">A question can be caught as an insight and marked Revisit. <button class="link" data-action="skip-sweep">Not this week</button></p>
+  </div>`;
 }
 
 // Insights and memos flagged to revisit wait at the top of the Opening card until marked done.
@@ -447,6 +545,7 @@ function weekendHTML() {
     ${backupDue() ? `<p class="nudge quiet">${localStorage.getItem(BACKUP_KEY) ? 'It has been a while since the last backup.' : 'This journal has not been backed up yet.'}
       <button class="link" data-action="export">Save a backup</button><button class="link" data-action="backup-later">Later</button></p>` : ''}
     ${weekHTML()}
+    ${sweepHTML()}
     ${monthHTML()}
     ${revisitHTML(true)}
     ${mailHTML()}
@@ -543,11 +642,12 @@ function dayHTML(key, filter = {}) {
   // The bookends only show when nothing is filtered, and what was taking shape has a filter of its own.
   const bookend = (label, text, kinds = ['']) => (text && !home && kinds.includes(kind) && matches(q, text)
     ? `<p class="bookend"><b>${label}</b>${esc(text)}</p>` : '');
-  const opening = bookend('For', day.intention);
+  const opening = bookend('For', day.intention) + bookend('Spirit', day.spirit);
   // A closing that only repeats what a sitting said is not shown twice.
   const said = state.sittings.some((s) => s.day === key && s.next === day.closing);
   const closing = (said ? '' : bookend('Pick up next', day.closing))
     + bookend('This week, taking shape', joined(sunday.shapes), ['', 'shape'])
+    + bookend('Done', doneOn(key).map((t) => t.text).join('\n'))
     + reflected(day).map(([q, text]) => bookend(q, text)).join('')
     + bookend('Made by hand', joined(sunday.crafts))
     + bookend(`${monthName(month)}, looking back`, joined(monthEnd.thoughts), ['', 'shape']);
@@ -560,6 +660,7 @@ function dayHTML(key, filter = {}) {
 
 function allDays() {
   const keys = new Set([...Object.keys(state.days), ...state.sittings.map((s) => s.day), ...state.insights.map((i) => i.day),
+    ...state.tasks.filter((t) => t.done).map((t) => t.done),
     ...Object.keys(state.weeks).filter((m) => state.weeks[m].shapes?.length || state.weeks[m].crafts?.length).map((m) => addDays(m, 6)),
     ...Object.keys(state.months).filter((m) => state.months[m].thoughts?.length).map(lastDayOf)]);
   return [...keys].sort().reverse();
@@ -774,6 +875,36 @@ document.addEventListener('click', (event) => {
     renderToday();
     if (editingCapture) document.querySelector('.capture-form[data-edit]:not([data-edit=""]) textarea')?.focus();
   }
+  else if (action.startsWith('task-')) {
+    const task = state.tasks.find((t) => t.id === id);
+    if (!task) return;
+    if (action === 'task-today') {
+      task.today = forToday(task) ? undefined : dayKey();
+      if (!task.today) delete task.frog;
+    } else if (action === 'task-frog') {
+      const first = !task.frog;
+      for (const t of state.tasks) delete t.frog;
+      if (first) task.frog = true;
+    } else if (action === 'task-keep') task.keptOn = dayKey();
+    else if (action === 'task-done') task.done = dayKey();
+    else if (action === 'task-undo') delete task.done;
+    else if (action === 'task-let-go') task.letGo = dayKey();
+    save();
+    renderToday();
+    if (action === 'task-done') toast('Done. It is on today’s page.');
+    if (action === 'task-let-go') toast('Let go.');
+  } else if (action === 'show-tasks') {
+    showAllTasks = !showAllTasks;
+    renderToday();
+  } else if (action === 'swept') {
+    state.sweeps.places[el.dataset.place] = dayKey();
+    save();
+    renderToday();
+  } else if (action === 'skip-sweep') {
+    state.sweeps.skipped = mondayOf(dayKey());
+    save();
+    renderToday();
+  }
   else if (action === 'edit-intention') {
     editingIntention = true;
     renderToday();
@@ -797,6 +928,7 @@ document.addEventListener('click', (event) => {
     const memo = list === 'insights' && state.insights.find((x) => x.id === id)?.kind === 'memo';
     if (memo && !confirm('Remove this memo? It cannot be brought back.')) return;
     state[list] = state[list].filter((x) => x.id !== id);
+    if (list === 'sittings') syncTask('s:' + id, '');
     save();
     RENDER[view]();
   } else if (action === 'open-day') {
@@ -812,13 +944,23 @@ document.addEventListener('submit', (event) => {
   const text = (name) => (data.get(name) || '').trim();
 
   if (form.id === 'intention-form') {
+    // The spirit is optional: the book opens with or without it.
     const day = today();
-    if (!text('intention')) return;
-    day.intention = text('intention');
+    day.spirit = text('intention');
+    if (!day.spirit) delete day.spirit;
+    delete day.intention; // the spirit takes the place of the old intention
+    day.opened = true;
     delete day.draft;
     editingIntention = false;
     save();
     renderToday();
+  } else if (form.classList.contains('add-task')) {
+    if (!text('task')) return;
+    state.tasks.push({ id: newId(), at: Date.now(), text: text('task') });
+    save();
+    renderToday();
+    document.querySelector(`.add-task[data-where="${form.dataset.where}"] input`)?.focus();
+    toast(form.dataset.where === 'sweep' ? 'Added. It is waiting for you.' : 'Added.');
   } else if (form.classList.contains('capture-form')) {
     const { field, week, edit } = form.dataset;
     const value = text('text');
@@ -826,7 +968,7 @@ document.addEventListener('submit', (event) => {
     if (field === 'monday') {
       if (value) today().closing = value;
       else delete today().closing;
-      today().closingAt = Date.now();
+      syncTask('monday:' + dayKey(), value, { today: addDays(dayKey(), 1), frog: true });
       delete today().mondayDraft;
     } else {
       const w = (captureBook(field)[week] ||= {});
@@ -853,8 +995,9 @@ document.addEventListener('submit', (event) => {
     };
     const existing = state.sittings.find((x) => x.id === text('id'));
     if (text('next') !== (existing?.next || '')) Object.assign(fields, { next: text('next'), nextAt: Date.now() });
-    if (existing) Object.assign(existing, fields);
-    else state.sittings.push({ id: newId(), at: Date.now(), day: text('day') || dayKey(), ...fields });
+    const sitting = existing ? Object.assign(existing, fields) : { id: newId(), at: Date.now(), day: text('day') || dayKey(), ...fields };
+    if (!existing) state.sittings.push(sitting);
+    syncTask('s:' + sitting.id, sitting.next, { thread: sitting.thread, threadName: sitting.threadName });
     save();
     sittingDialog.close();
     RENDER[view]();
@@ -875,7 +1018,7 @@ document.addEventListener('submit', (event) => {
     save();
     noteDialog.close();
     RENDER[view]();
-    toast(view === 'today' && (!today().intention || today().closed) ? 'Kept. It is in the notebook.' : 'Kept.');
+    toast(view === 'today' && (!isOpen(today()) || today().closed) ? 'Kept. It is in the notebook.' : 'Kept.');
   }
 });
 

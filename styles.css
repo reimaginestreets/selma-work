@@ -440,3 +440,39 @@ footer .backup .btn { font-size: 14px; padding: 7px 14px; }
 footer .journals { display: flex; gap: 8px 18px; flex-wrap: wrap; }
 .card.closing .actions { margin: 0 0 4px; }
 .card.closing > .btn.primary { margin-top: 18px; }
+
+/* Waiting for you: the small things to do */
+.waiting { margin-bottom: 14px; }
+.waiting .left-off { margin-bottom: 6px; }
+.waiting .hint { font-weight: 400; color: var(--muted); font-size: 14px; margin-left: 6px; }
+.tasks { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.task { display: flex; gap: 10px; align-items: baseline; }
+.task .task-text { flex: 1; font-size: 15px; color: var(--ink); }
+.task .task-text .thread { color: var(--muted); font-size: 13px; margin-left: 4px; }
+.task .tools { display: flex; gap: 10px; align-items: baseline; flex: none; }
+.task .tools .link.quiet { color: var(--muted); font-size: 13px; }
+.task .still { color: var(--muted); font-size: 13px; font-style: italic; }
+.task .pick { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--sage); background: transparent; padding: 0; cursor: pointer; transform: translateY(2px); }
+.task .pick[aria-pressed="true"] { background: var(--sage); }
+.task .pick:focus-visible, .task .star:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+.task .star { border: 0; background: none; padding: 0 2px; font-size: 17px; line-height: 1; color: var(--writing); cursor: pointer; }
+.task.frog .task-text { font-weight: 500; }
+.tasks.done .task-text { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line); }
+.add-task { display: flex; gap: 8px; margin: 4px 0 10px; }
+.add-task input { flex: 1; min-width: 0; font: inherit; font-size: 15px; color: inherit; background: var(--field); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; }
+.add-task input::placeholder { color: var(--placeholder); }
+.add-task input:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+.add-task .btn { font-size: 14px; padding: 6px 14px; }
+.said.spirit { font-style: italic; }
+@media (max-width: 520px) {
+  .task { flex-wrap: wrap; }
+  .task .tools { flex-basis: 100%; padding-left: 26px; }
+}
+
+/* The Friday sweep */
+.sweep .places { list-style: none; margin: 10px 0 14px; padding: 0; display: grid; gap: 8px; }
+.sweep .places li { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; }
+.sweep .places b { font-weight: 500; }
+.sweep .places .from { color: var(--muted); font-size: 14px; }
+.sweep .places .link.quiet { color: var(--muted); font-size: 13px; flex: none; }
+.sweep .actions { margin-bottom: 8px; }
